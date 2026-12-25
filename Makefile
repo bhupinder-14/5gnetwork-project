@@ -16,4 +16,4 @@ test:
 	.venv/bin/pytest -v tests/
 
 reset:
-	curl -s -X POST http://localhost:8000/api/v1/faults/reset | python3 -m json.tool
+	curl -s -X POST http://localhost:8080/api/v1/faults/reset | python3 -m json.tool

@@ -1,0 +1,11 @@
+apiVersion: 1
+
+providers:
+  - name: Aegis5G
+    orgId: 1
+    folder: Aegis5G NOC
+    type: file
+    disableDeletion: false
+    updateIntervalSeconds: 10
+    options:
+      path: /var/lib/grafana/dashboards

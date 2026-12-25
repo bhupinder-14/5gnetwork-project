@@ -315,3 +315,55 @@ services:
       core_net:
         ipv4_address: 10.53.1.62
     mem_limit: 256m
+
+  controller:
+    image: aegis5g/python:local
+    container_name: aegis-controller
+    depends_on:
+      postgres:
+        condition: service_healthy
+      exporter:
+        condition: service_started
+    environment:
+      - TZ=UTC
+      - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg2://aegis5g:aegis5g_dev_password@postgres:5432/aegis5g}
+      - EXPORTER_URL=http://aegis-exporter:9100/metrics
+      - AEGIS_MODE=${AEGIS_MODE:-active}
+      - EWMA_WARMUP_SAMPLES=10
+      - SOAK_SECONDS=4
+      - COOLDOWN_SECONDS=35
+      - CIRCUIT_BREAKER_MAX_ATTEMPTS=2
+      - QOE_SETTLE_SECONDS=4
+    command: ["uvicorn", "src.controller.app:app", "--host", "0.0.0.0", "--port", "8000"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./src:/app/src
+    ports:
+      - "8080:8000"
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.63
+    mem_limit: 256m
+
+  grafana:
+    image: grafana/grafana:11.2.2
+    container_name: aegis-grafana
+    depends_on:
+      postgres:
+        condition: service_healthy
+      prometheus:
+        condition: service_started
+    environment:
+      - TZ=UTC
+      - GF_SECURITY_ADMIN_USER=${GF_SECURITY_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:-aegis5g_admin}
+      - GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH=/var/lib/grafana/dashboards/aegis5g_noc.json
+    volumes:
+      - ./config/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./config/grafana/dashboards:/var/lib/grafana/dashboards:ro
+    ports:
+      - "3000:3000"
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.64
+    mem_limit: 256m

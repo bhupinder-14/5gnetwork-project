@@ -222,6 +222,9 @@ class TelemetryExporter:
                 timeout_s=3.8,
             )
             mbps = 0.0
+            if "the server is busy" in out.lower():
+                time.sleep(1.5)
+                continue
             if code == 0 and out.strip().startswith("{"):
                 try:
                     data = json.loads(out)

@@ -7,6 +7,10 @@ scrape_configs:
     static_configs:
       - targets: ["aegis-exporter:9100"]
 
+  - job_name: "aegis5g-controller"
+    static_configs:
+      - targets: ["aegis-controller:8000"]
+
   - job_name: "open5gs-core"
     static_configs:
       - targets:
