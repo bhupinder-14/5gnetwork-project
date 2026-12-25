@@ -254,3 +254,64 @@ services:
         ipv4_address: 10.53.1.41
     restart: "no"
     mem_limit: 192m
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: aegis-postgres
+    environment:
+      - TZ=UTC
+      - POSTGRES_USER=${POSTGRES_USER:-aegis5g}
+      - POSTGRES_PASSWORD=${POSTGRES_PASSWORD:-aegis5g_dev_password}
+      - POSTGRES_DB=${POSTGRES_DB:-aegis5g}
+    ports:
+      - "5433:5432"
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.60
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aegis5g} -d ${POSTGRES_DB:-aegis5g}"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    mem_limit: 192m
+
+  exporter:
+    image: aegis5g/python:local
+    build:
+      context: .
+      dockerfile: docker/Dockerfile.python
+    container_name: aegis-exporter
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      - TZ=UTC
+      - DATABASE_URL=${DATABASE_URL:-postgresql+psycopg2://aegis5g:aegis5g_dev_password@postgres:5432/aegis5g}
+      - EXPORTER_POLL_SECONDS=2
+    command: ["python", "-m", "src.exporter.main"]
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ./src:/app/src
+    ports:
+      - "9100:9100"
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.61
+    mem_limit: 256m
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    container_name: aegis-prometheus
+    depends_on:
+      - exporter
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.retention.time=2h"
+    volumes:
+      - ./config/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    ports:
+      - "9090:9090"
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.62
+    mem_limit: 256m
