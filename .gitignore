@@ -1,0 +1,17 @@
+# Secrets & local overrides
+.env
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Local SQLite / temporary data
+*.db
+*.sqlite3
+
+# OS / IDE
+.DS_Store
+.vscode/
