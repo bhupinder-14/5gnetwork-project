@@ -1,0 +1,10 @@
+logger:
+  level: info
+scp:
+  sbi:
+    server:
+      - address: 10.53.1.11
+        port: 7777
+    client:
+      nrf:
+        - uri: http://10.53.1.10:7777

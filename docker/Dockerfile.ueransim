@@ -1,0 +1,21 @@
+FROM ubuntu:22.04
+
+ENV DEBIAN_FRONTEND=noninteractive
+
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    ca-certificates git make g++ cmake \
+    libsctp-dev lksctp-tools iproute2 iputils-ping iperf3 curl procps \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt
+RUN git clone --depth 1 https://github.com/aligungr/UERANSIM.git \
+    && cd UERANSIM \
+    && mkdir -p /ueransim \
+    && git rev-parse --short HEAD > /ueransim/VERSION \
+    && make -j"$(nproc)" \
+    && cp build/nr-* /usr/local/bin/ \
+    && cp build/libdevbnd.so /usr/local/lib/ \
+    && ldconfig \
+    && rm -rf /opt/UERANSIM
+
+WORKDIR /ueransim

@@ -1,0 +1,43 @@
+logger:
+  level: info
+global:
+  max:
+    ue: 1024
+smf:
+  sbi:
+    server:
+      - address: 10.53.1.21
+        port: 7777
+    client:
+      scp:
+        - uri: http://10.53.1.11:7777
+  pfcp:
+    server:
+      - address: 10.53.1.21
+    client:
+      upf:
+        - address: 10.53.1.31
+          dnn: internet
+        - address: 10.53.1.32
+          dnn: internet-bkp
+  gtpc:
+    server:
+      - address: 10.53.1.21
+  gtpu:
+    server:
+      - address: 10.53.1.21
+  metrics:
+    server:
+      - address: 10.53.1.21
+        port: 9090
+  session:
+    - subnet: 10.45.0.0/16
+      gateway: 10.45.0.1
+      dnn: internet
+    - subnet: 10.46.0.0/16
+      gateway: 10.46.0.1
+      dnn: internet-bkp
+  dns:
+    - 8.8.8.8
+    - 8.8.4.4
+  mtu: 1400

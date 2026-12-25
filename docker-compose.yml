@@ -1,0 +1,256 @@
+networks:
+  core_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.53.1.0/24
+  dn_net:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.54.1.0/24
+
+services:
+  mongodb:
+    image: mongo:6.0
+    container_name: aegis-mongodb
+    command: ["mongod", "--wiredTigerCacheSizeGB", "0.25", "--bind_ip_all"]
+    environment:
+      - TZ=UTC
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.2
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    mem_limit: 384m
+
+  mongo-seed:
+    image: mongo:6.0
+    container_name: aegis-mongo-seed
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    volumes:
+      - ./config/open5gs/seed-subscribers.js:/seed.js:ro
+    entrypoint: ["mongosh", "mongodb://10.53.1.2/open5gs", "/seed.js"]
+    networks:
+      core_net: {}
+    restart: "no"
+
+  nrf:
+    image: aegis5g/open5gs:local
+    container_name: aegis-nrf
+    command: ["open5gs-nrfd", "-c", "/etc/open5gs/nrf.yaml"]
+    volumes:
+      - ./config/open5gs/nrf.yaml:/etc/open5gs/nrf.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.10
+    mem_limit: 128m
+
+  scp:
+    image: aegis5g/open5gs:local
+    container_name: aegis-scp
+    depends_on: [nrf]
+    command: ["sh", "-c", "sleep 1 && exec open5gs-scpd -c /etc/open5gs/scp.yaml"]
+    volumes:
+      - ./config/open5gs/scp.yaml:/etc/open5gs/scp.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.11
+    mem_limit: 128m
+
+  ausf:
+    image: aegis5g/open5gs:local
+    container_name: aegis-ausf
+    depends_on: [scp]
+    command: ["sh", "-c", "sleep 2 && exec open5gs-ausfd -c /etc/open5gs/ausf.yaml"]
+    volumes:
+      - ./config/open5gs/ausf.yaml:/etc/open5gs/ausf.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.12
+    mem_limit: 128m
+
+  udm:
+    image: aegis5g/open5gs:local
+    container_name: aegis-udm
+    depends_on: [scp]
+    command: ["sh", "-c", "sleep 2 && exec open5gs-udmd -c /etc/open5gs/udm.yaml"]
+    volumes:
+      - ./config/open5gs/udm.yaml:/etc/open5gs/udm.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.13
+    mem_limit: 128m
+
+  udr:
+    image: aegis5g/open5gs:local
+    container_name: aegis-udr
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      scp:
+        condition: service_started
+    command: ["sh", "-c", "sleep 2 && exec open5gs-udrd -c /etc/open5gs/udr.yaml"]
+    volumes:
+      - ./config/open5gs/udr.yaml:/etc/open5gs/udr.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.14
+    mem_limit: 128m
+
+  pcf:
+    image: aegis5g/open5gs:local
+    container_name: aegis-pcf
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      scp:
+        condition: service_started
+    command: ["sh", "-c", "sleep 2 && exec open5gs-pcfd -c /etc/open5gs/pcf.yaml"]
+    volumes:
+      - ./config/open5gs/pcf.yaml:/etc/open5gs/pcf.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.15
+    mem_limit: 128m
+
+  bsf:
+    image: aegis5g/open5gs:local
+    container_name: aegis-bsf
+    depends_on: [scp]
+    command: ["sh", "-c", "sleep 2 && exec open5gs-bsfd -c /etc/open5gs/bsf.yaml"]
+    volumes:
+      - ./config/open5gs/bsf.yaml:/etc/open5gs/bsf.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.16
+    mem_limit: 128m
+
+  nssf:
+    image: aegis5g/open5gs:local
+    container_name: aegis-nssf
+    depends_on: [scp]
+    command: ["sh", "-c", "sleep 2 && exec open5gs-nssfd -c /etc/open5gs/nssf.yaml"]
+    volumes:
+      - ./config/open5gs/nssf.yaml:/etc/open5gs/nssf.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.17
+    mem_limit: 128m
+
+  upf-1:
+    image: aegis5g/open5gs:local
+    container_name: aegis-upf-1
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    sysctls:
+      net.ipv4.ip_forward: "1"
+    environment:
+      - TZ=UTC
+      - UPF_SUBNET=10.45.0.0/16
+      - UPF_GATEWAY=10.45.0.1
+    entrypoint: ["/usr/local/bin/upf-entrypoint.sh"]
+    volumes:
+      - ./config/open5gs/upf-1.yaml:/etc/open5gs/upf.yaml:ro
+      - ./config/open5gs/upf-entrypoint.sh:/usr/local/bin/upf-entrypoint.sh:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.31
+      dn_net:
+        ipv4_address: 10.54.1.31
+    restart: "no"
+    mem_limit: 192m
+
+  upf-2:
+    image: aegis5g/open5gs:local
+    container_name: aegis-upf-2
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    sysctls:
+      net.ipv4.ip_forward: "1"
+    environment:
+      - TZ=UTC
+      - UPF_SUBNET=10.46.0.0/16
+      - UPF_GATEWAY=10.46.0.1
+    entrypoint: ["/usr/local/bin/upf-entrypoint.sh"]
+    volumes:
+      - ./config/open5gs/upf-2.yaml:/etc/open5gs/upf.yaml:ro
+      - ./config/open5gs/upf-entrypoint.sh:/usr/local/bin/upf-entrypoint.sh:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.32
+      dn_net:
+        ipv4_address: 10.54.1.32
+    restart: "no"
+    mem_limit: 192m
+
+  amf:
+    image: aegis5g/open5gs:local
+    container_name: aegis-amf
+    depends_on: [scp, ausf, udm, udr, pcf, nssf]
+    command: ["sh", "-c", "sleep 3 && exec open5gs-amfd -c /etc/open5gs/amf.yaml"]
+    volumes:
+      - ./config/open5gs/amf.yaml:/etc/open5gs/amf.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.20
+    restart: "no"
+    mem_limit: 192m
+
+  smf:
+    image: aegis5g/open5gs:local
+    container_name: aegis-smf
+    depends_on: [scp, upf-1, upf-2]
+    command: ["sh", "-c", "sleep 3 && exec open5gs-smfd -c /etc/open5gs/smf.yaml"]
+    volumes:
+      - ./config/open5gs/smf.yaml:/etc/open5gs/smf.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.21
+    restart: "no"
+    mem_limit: 192m
+
+  egress-sink:
+    image: aegis5g/sink:local
+    container_name: aegis-egress-sink
+    cap_add: [NET_ADMIN]
+    networks:
+      dn_net:
+        ipv4_address: 10.54.1.50
+    mem_limit: 64m
+
+  gnb-1:
+    image: aegis5g/ueransim:local
+    container_name: aegis-gnb-1
+    cap_add: [NET_ADMIN]
+    depends_on: [amf, smf]
+    command: ["sh", "-c", "sleep 6 && exec nr-gnb -c /ueransim/gnb-1.yaml"]
+    volumes:
+      - ./config/ueransim/gnb-1.yaml:/ueransim/gnb-1.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.40
+    restart: "no"
+    mem_limit: 192m
+
+  ue-1:
+    image: aegis5g/ueransim:local
+    container_name: aegis-ue-1
+    cap_add: [NET_ADMIN]
+    devices: ["/dev/net/tun:/dev/net/tun"]
+    depends_on: [gnb-1, mongo-seed, egress-sink]
+    entrypoint: ["/ueransim/ue-entrypoint.sh"]
+    volumes:
+      - ./config/ueransim/ue-1.yaml:/ueransim/ue-1.yaml:ro
+      - ./config/ueransim/ue-entrypoint.sh:/ueransim/ue-entrypoint.sh:ro
+      - ./config/ueransim/switch-upf.sh:/ueransim/switch-upf.sh:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.41
+    restart: "no"
+    mem_limit: 192m

@@ -1,0 +1,10 @@
+logger:
+  level: info
+udm:
+  sbi:
+    server:
+      - address: 10.53.1.13
+        port: 7777
+    client:
+      scp:
+        - uri: http://10.53.1.11:7777

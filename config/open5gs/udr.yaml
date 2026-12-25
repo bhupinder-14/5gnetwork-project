@@ -1,0 +1,11 @@
+logger:
+  level: info
+db_uri: mongodb://10.53.1.2/open5gs
+udr:
+  sbi:
+    server:
+      - address: 10.53.1.14
+        port: 7777
+    client:
+      scp:
+        - uri: http://10.53.1.11:7777

@@ -1,0 +1,11 @@
+logger:
+  level: info
+nrf:
+  serving:
+    - plmn_id:
+        mcc: 999
+        mnc: 70
+  sbi:
+    server:
+      - address: 10.53.1.10
+        port: 7777
