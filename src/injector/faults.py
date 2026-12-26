@@ -199,6 +199,22 @@ class FaultInjector:
                         ue, ["/ueransim/switch-upf.sh", "internet"], timeout_s=25.0
                     )
                     actions.append(f"ue_primary(exit={code}):{out}")
+                    # Verify data-plane ping; if AMF/SMF was restarted and dropped NGAP, recycle RAN cleanly
+                    p_code, _ = _exec_with_timeout(
+                        ue, ["timeout", "3", "ping", "-c", "2", "-W", "1", "10.54.1.50"], timeout_s=4.0
+                    )
+                    if code != 0 or p_code != 0:
+                        sink = self.client.containers.get("aegis-egress-sink")
+                        sink.reload()
+                        if sink.status != "running":
+                            sink.start()
+                            actions.append("started:egress-sink")
+                        gnb = self.client.containers.get("aegis-gnb-1")
+                        gnb.restart(timeout=5)
+                        time.sleep(9)
+                        ue.restart(timeout=5)
+                        time.sleep(10)
+                        actions.append("recycled_ran_after_cp_restart")
             except (NotFound, APIError) as exc:
                 actions.append(f"warn:ue-1:{exc}")
 

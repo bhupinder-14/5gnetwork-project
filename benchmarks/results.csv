@@ -1,0 +1,16 @@
+suite_name,mode,scenario_id,fault_type,target_node,mttd_s,mttr_s,raw_alerts,incidents_created,compression_ratio,top1_hit,top3_hit,false_remediations,flaps,packet_loss_pct
+v1_live_suite,static_detect_only,s1_upf1_crash,UPF_CRASH,upf-1,0.98,,4,4,1.0,False,True,0,0,75.0
+v1_live_suite,static_detect_only,s2_link_n3_severe,LINK_IMPAIRMENT,link-n3,0.98,,2,2,1.0,False,True,0,0,0.0
+v1_live_suite,static_detect_only,s3_amf_stall,NF_STALL,amf,3.21,,2,2,1.0,True,True,0,0,0.0
+v1_live_suite,static_detect_only,s4_smf_stall,NF_STALL,smf,1.41,,2,2,1.0,True,True,0,0,0.0
+v1_live_suite,static_detect_only,s5_upf1_crash_repeat,UPF_CRASH,upf-1,1.31,,4,4,1.0,False,True,0,0,87.5
+v1_live_suite,aegis5g,s1_upf1_crash,UPF_CRASH,upf-1,4.51,16.41,4,1,4.0,True,True,0,0,50.0
+v1_live_suite,aegis5g,s2_link_n3_severe,LINK_IMPAIRMENT,link-n3,6.98,20.24,2,1,2.0,True,True,0,0,9.09
+v1_live_suite,aegis5g,s3_amf_stall,NF_STALL,amf,5.11,18.35,2,1,2.0,True,True,0,0,0.0
+v1_live_suite,aegis5g,s4_smf_stall,NF_STALL,smf,5.09,16.89,2,1,2.0,True,True,0,0,0.0
+v1_live_suite,aegis5g,s5_upf1_crash_repeat,UPF_CRASH,upf-1,4.79,18.54,4,1,4.0,True,True,0,0,48.48
+v1_live_suite,uncorrelated_restart,s1_upf1_crash,UPF_CRASH,upf-1,2.64,16.88,13,13,1.0,False,True,3,9,14.81
+v1_live_suite,uncorrelated_restart,s2_link_n3_severe,LINK_IMPAIRMENT,link-n3,1.08,1.24,1,1,1.0,True,True,0,0,3.7
+v1_live_suite,uncorrelated_restart,s3_amf_stall,NF_STALL,amf,1.66,,5,5,1.0,True,True,0,3,0.0
+v1_live_suite,uncorrelated_restart,s4_smf_stall,NF_STALL,smf,0.94,,14,14,1.0,False,True,4,6,55.56
+v1_live_suite,uncorrelated_restart,s5_upf1_crash_repeat,UPF_CRASH,upf-1,0.69,16.94,9,9,1.0,True,True,0,8,0.0

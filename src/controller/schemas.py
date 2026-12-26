@@ -11,7 +11,8 @@ class FaultInjectRequest(BaseModel):
 
 
 class ControllerModeRequest(BaseModel):
-    mode: Literal["active", "detect_only", "static_baseline", "uncorrelated_restart"]
+    mode: Literal["active", "detect_only", "static_baseline", "static_detect_only", "uncorrelated_restart"]
+    run_id: str | None = None
 
 
 class ResetRequest(BaseModel):

@@ -3,7 +3,7 @@ import os
 import threading
 import time
 from contextlib import asynccontextmanager
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import FastAPI, HTTPException, Response
 from prometheus_client import CONTENT_TYPE_LATEST, Gauge, generate_latest
@@ -43,6 +43,8 @@ class ControllerRuntime:
         self.active_upf = "upf-1"
         self.latest_snapshot: dict[str, float] = {}
         self.current_run_id: str | None = None
+        self.post_recovery_until: datetime | None = None
+        self.static_logged_keys: set[tuple[str | None, str, str]] = set()
 
         self.ewma = EWMADetector(
             alpha=float(os.getenv("EWMA_ALPHA", "0.15")),
@@ -96,6 +98,8 @@ class ControllerRuntime:
                 s.suspect_ticks = 0
                 s.clear_ticks = 0
                 s.fired_at = None
+            self.post_recovery_until = None
+            self.static_logged_keys.clear()
             if clear_guardrails:
                 self.sm.reset_guardrails()
             G_ACTIVE_ROOT_CAUSES.set(0)
@@ -212,6 +216,7 @@ class ControllerRuntime:
 
     def _run_uncorrelated_restart(self, alerts) -> None:
         """Naive baseline mode: fires unguarded restart/recovery per raw alert without RCA or cooldown."""
+        work_items: list[tuple[int, str, str | None]] = []
         with get_session() as db:
             for a in alerts:
                 inc = Incident(
@@ -246,20 +251,26 @@ class ControllerRuntime:
                     a.node,
                     "UPF_CRASH" if a.node.startswith("upf") else ("NF_STALL" if a.node in {"amf", "smf"} else "LINK_IMPAIRMENT"),
                 )
-                if pb:
-                    res = self.playbooks.execute(pb, a.node)
-                    db.add(
-                        RemediationAction(
-                            incident_id=inc.id,
-                            playbook_name=pb,
-                            attempt_num=1,
-                            pre_qoe_json=self._pre_qoe_snapshot(),
-                            post_qoe_json={},
-                            status="EXECUTED" if res.success else "ROLLED_BACK",
-                            duration_seconds=1.0,
-                            details=res.details,
-                        )
+                work_items.append((inc.id, a.node, pb))
+
+        # Execute unguarded playbooks outside DB transaction so incidents are immediately visible
+        for inc_id, node, pb in work_items:
+            if not pb or self.mode != "uncorrelated_restart":
+                continue
+            res = self.playbooks.execute(pb, node)
+            with get_session() as db:
+                db.add(
+                    RemediationAction(
+                        incident_id=inc_id,
+                        playbook_name=pb,
+                        attempt_num=1,
+                        pre_qoe_json=self._pre_qoe_snapshot(),
+                        post_qoe_json={},
+                        status="EXECUTED" if res.success else "ROLLED_BACK",
+                        duration_seconds=1.0,
+                        details=res.details,
                     )
+                )
 
     def _tick(self) -> None:
         snap, active_upf = fetch_exporter_snapshot(self.exporter_url)
@@ -268,18 +279,53 @@ class ControllerRuntime:
         self.active_upf = active_upf
 
         mode = self.mode
-        if mode in {"static_baseline", "uncorrelated_restart"}:
+        if mode in {"static_baseline", "static_detect_only", "uncorrelated_restart"}:
             alerts = self.static_det.ingest(snap, ts=now)
         else:
             alerts = self.ewma.ingest(snap, ts=now)
 
         G_RAW_ALERTS_WINDOW.set(len(alerts))
 
-        if mode == "static_baseline":
+        if mode in {"static_baseline", "static_detect_only"}:
             G_ACTIVE_ROOT_CAUSES.set(len(alerts))
             G_SUPPRESSED_ALARMS.set(0)
             G_COMPRESSION_RATIO.set(1.0)
             G_SYSTEM_STATE.set(1 if alerts else 0)
+            if alerts:
+                with get_session() as db:
+                    for a in alerts:
+                        dedup_key = (self.current_run_id, a.node, a.metric_name)
+                        if dedup_key in self.static_logged_keys:
+                            continue
+                        self.static_logged_keys.add(dedup_key)
+                        inc = Incident(
+                            run_id=self.current_run_id,
+                            cluster_key=f"static:{a.node}:{a.metric_name}",
+                            root_cause_node=a.node,
+                            suspected_fault_class="STATIC_THRESHOLD_BREACH",
+                            confidence_score=0.5,
+                            top3_candidates_json=[{"node": a.node, "score": 0.5}],
+                            causal_chain_text=f"Uncorrelated static alert: {a.node}:{a.metric_name}={a.observed_value}",
+                            raw_alert_count=1,
+                            suppressed_count=0,
+                            state="DETECTED",
+                            detected_at=a.fired_at,
+                        )
+                        db.add(inc)
+                        db.flush()
+                        db.add(
+                            RawAlert(
+                                incident_id=inc.id,
+                                node=a.node,
+                                metric_name=a.metric_name,
+                                polarity=a.polarity,
+                                observed_value=a.observed_value,
+                                z_score=0.0,
+                                detector_mode="static_detect_only",
+                                is_suppressed=False,
+                                fired_at=a.fired_at,
+                            )
+                        )
             return
 
         if mode == "uncorrelated_restart":
@@ -292,6 +338,8 @@ class ControllerRuntime:
             return
 
         # Active or detect_only mode: NetworkX RCA alarm-storm collapse + guarded state machine
+        if self.post_recovery_until and now < self.post_recovery_until:
+            alerts = [a for a in alerts if a.node not in {"ue-1", "link-n3"} and a.metric_name != "aegis5g_pfcp_error_delta"]
         rca_incidents = self.rca.correlate(alerts, active_upf=active_upf, now=now)
         current_keys = {i.cluster_key for i in rca_incidents}
         self.sm.clear_resolved_keys(current_keys)
@@ -320,6 +368,7 @@ class ControllerRuntime:
             )
             self._persist_cycle(rca_inc, tracked, action_rec)
             if action_rec and action_rec.status == "VERIFIED":
+                self.post_recovery_until = datetime.now(timezone.utc) + timedelta(seconds=8)
                 # Clear residual downstream symptom states after verified recovery so no phantom follow-ups spawn
                 for skey in ("link_rtt:link-n3", "link_loss:link-n3", "ue_throughput:ue-1", "ue_registered:ue-1", "pfcp_error:smf"):
                     st = self.ewma.streams.get(skey)
@@ -512,16 +561,32 @@ def inject_fault(req: FaultInjectRequest):
 @app.post("/api/v1/faults/reset")
 def reset_faults(req: ResetRequest | None = None):
     body = req or ResetRequest()
-    res = runtime.injector.reset_all(restore_primary_upf=body.restore_primary_upf)
-    runtime.reset_detector_state(clear_guardrails=body.clear_guardrails)
+    with runtime.lock:
+        res = runtime.injector.reset_all(restore_primary_upf=body.restore_primary_upf)
+        for s in runtime.ewma.streams.values():
+            s.is_anomalous = False
+            s.suspect_ticks = 0
+            s.clear_ticks = 0
+            s.fired_at = None
+        runtime.post_recovery_until = None
+        runtime.static_logged_keys.clear()
+        if body.clear_guardrails:
+            runtime.sm.reset_guardrails()
+        G_ACTIVE_ROOT_CAUSES.set(0)
+        G_SUPPRESSED_ALARMS.set(0)
+        G_RAW_ALERTS_WINDOW.set(0)
+        G_COMPRESSION_RATIO.set(1.0)
+        G_CIRCUIT_OPEN.set(0)
+        G_SYSTEM_STATE.set(0)
     return res
 
 
 @app.post("/api/v1/controller/mode")
 def set_mode(req: ControllerModeRequest):
     runtime.mode = req.mode
+    runtime.current_run_id = req.run_id
     runtime.reset_detector_state(clear_guardrails=True)
-    return {"mode": runtime.mode, "status": "updated"}
+    return {"mode": runtime.mode, "run_id": runtime.current_run_id, "status": "updated"}
 
 
 @app.get("/api/v1/benchmarks/latest")

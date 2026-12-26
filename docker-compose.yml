@@ -222,7 +222,8 @@ services:
     networks:
       dn_net:
         ipv4_address: 10.54.1.50
-    mem_limit: 64m
+    restart: unless-stopped
+    mem_limit: 128m
 
   gnb-1:
     image: aegis5g/ueransim:local
@@ -253,7 +254,7 @@ services:
       core_net:
         ipv4_address: 10.53.1.41
     restart: "no"
-    mem_limit: 192m
+    mem_limit: 256m
 
   postgres:
     image: postgres:16-alpine
@@ -338,6 +339,7 @@ services:
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - ./src:/app/src
+      - ./benchmarks:/app/benchmarks
     ports:
       - "8080:8000"
     networks:
