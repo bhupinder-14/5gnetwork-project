@@ -230,7 +230,7 @@ services:
     container_name: aegis-gnb-1
     cap_add: [NET_ADMIN]
     depends_on: [amf, smf]
-    command: ["sh", "-c", "sleep 6 && exec nr-gnb -c /ueransim/gnb-1.yaml"]
+    command: ["sh", "-c", "sleep 12 && exec nr-gnb -c /ueransim/gnb-1.yaml"]
     volumes:
       - ./config/ueransim/gnb-1.yaml:/ueransim/gnb-1.yaml:ro
     networks:
@@ -239,12 +239,26 @@ services:
     restart: "no"
     mem_limit: 192m
 
+  gnb-2:
+    image: aegis5g/ueransim:local
+    container_name: aegis-gnb-2
+    cap_add: [NET_ADMIN]
+    depends_on: [amf, smf]
+    command: ["sh", "-c", "sleep 12 && exec nr-gnb -c /ueransim/gnb-2.yaml"]
+    volumes:
+      - ./config/ueransim/gnb-2.yaml:/ueransim/gnb-2.yaml:ro
+    networks:
+      core_net:
+        ipv4_address: 10.53.1.42
+    restart: "no"
+    mem_limit: 192m
+
   ue-1:
     image: aegis5g/ueransim:local
     container_name: aegis-ue-1
     cap_add: [NET_ADMIN]
     devices: ["/dev/net/tun:/dev/net/tun"]
-    depends_on: [gnb-1, mongo-seed, egress-sink]
+    depends_on: [gnb-1, gnb-2, mongo-seed, egress-sink]
     entrypoint: ["/ueransim/ue-entrypoint.sh"]
     volumes:
       - ./config/ueransim/ue-1.yaml:/ueransim/ue-1.yaml:ro
